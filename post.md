@@ -162,8 +162,3 @@ The broader point is that sparse attention is not only a way to save compute. Be
   year    = {2026}
 }
 ```
-
-### Acknowledgements
-
-<!-- TODO: fill in (compute providers, people who gave feedback). -->
-We thank ... for feedback and discussions, and ... for compute.

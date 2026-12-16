@@ -37,7 +37,6 @@ Each one sits in `post.md` as `<div class="widget" data-widget="NAME"></div>`, r
 
 ## Before publishing
 
-- Fill in the Acknowledgements at the end of `post.md`.
 - The probe, the sparsity sweep, Mistral/Llama-3.1 and the 4M Pack-only point are rebuttal results, not in arXiv v1.
 - Optional: a hero image or Figure 1 from the paper under the title.
 
