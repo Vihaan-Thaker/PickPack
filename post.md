@@ -10,30 +10,34 @@
       wt-sparsity-probe (what Pick skips; assets/data/probe_qwen3_8b.json).
 -->
 
-Most open models are trained on 32K to 256K tokens, yet agents, coding assistants and retrieval pipelines now hand them millions. Can a model read far past the window it was trained on, without retraining it, and without paying the full quadratic cost of attention for every extra token?
-
-Training-free context extension has mostly been a question of *positions*. Position Interpolation, Self-Extend, DCA, Jet-Long and others remap the positions attention sees so that they stay inside the trained window, and then attend to every key. We add *sparsity*. **PickPack** makes two changes inside the FlashAttention loop. **Pack** is the position map, any of these methods. **Pick** skips the blocks of keys that make no significant contribution to the attention output. The two are decoupled, so Pick can be added to any Pack.
-
-Skipping keys turns out not to trade accuracy for speed. It improves both: with fewer keys competing, the extended attention stays closer to what the model learned in training, and every skipped block is work the GPU does not do.
+**PickPack** is a training-free method that lets a model operate far past the context window it was trained on, while reducing the quadratic cost of attention involved in the computation. It works inside a single FlashAttention pass: **Pack** maps every query–key pair back into the trained window, using any training-free position map such as Position Interpolation, DCA or Jet-Long, and **Pick** skips the blocks of keys that contribute little to the output. Surprisingly, skipping keys past the training window improves both accuracy and speed. PickPack matches or beats dense attention under the same map while running faster, and it beats the context-extension recipes that Qwen ships with its released models at every length from 128K to four million tokens.
 
 Our main findings:
 
 1. **Sparsity improves context extension, whichever position map it is added to.** On Qwen3-8B, Pick keeps or improves accuracy with Jet-Long's map, DCA and a three-region map, gaining up to 3.56 RULER points over the same map without it. It holds on Mistral and Llama-3.1 as well.
-2. **More sparsity means lower latency and, up to a point, higher accuracy.** On Qwen3-8B at 128K, every sparsity level from 40% to 80% is significantly more accurate than skipping nothing, while prefill gets 1.16–1.34× faster. Pick speeds up decoding too.
-3. **It beats the recipes models ship with.** Swapping the released YaRN or DCA recipe for PickPack on Qwen2.5, Qwen3.5 and Qwen3.8 is 1.0–11.0 points more accurate and up to 1.2× faster, from 128K to one million tokens.
-4. **The lead grows with length.** At four million tokens, 16× the window Qwen3.5-9B was trained on, PickPack reaches 34.0 QAMPARI coverage against 22.4 for YaRN, and Pick accounts for 9.3 of those 11.6 points.
+2. **Higher sparsity lowers latency and, up to a point, increases accuracy.** On Qwen3-8B at 128K, every sparsity level from 40% to 80% is significantly more accurate than skipping nothing, while prefill gets 1.16–1.34× faster.
+3. **It beats the recipes Qwen ships with its models.** Swapping the released YaRN or DCA recipe for PickPack on Qwen2.5, Qwen3.5 and Qwen3.8 is 1.0–11.0 points more accurate and up to 1.2× faster, from 128K to one million tokens.
+4. **It extends to four million tokens.** That is 16× the window Qwen3.5-9B was trained on, and PickPack reaches 34.0 QAMPARI coverage there against 22.4 for YaRN, with Pick accounting for 9.3 of those 11.6 points of gain.
 
-## 1. Two problems past the training window
+## 1. Introduction
+
+### 1.a What is context extension
+
+A model's **context window** $W$ is the length of the longest input sequence that it was trained on. Most open models are trained on 32K to 256K tokens, yet agents, coding assistants and retrieval pipelines now hand them millions. **Context extension** means making a model work on inputs longer than the window $W$ it was trained on. One way is to keep training it on longer sequences, which needs longer training data and an equally larger compute capacity. **Training-free** context extension leaves the weights alone and changes only how attention is computed at inference, so it applies to any pretrained checkpoint without modification.
+
+Training-free context extension has mostly been a question of *positions*. Position Interpolation, Self-Extend, DCA, Jet-Long and others remap the positions attention sees so that they stay inside the trained window, and then attend to every key (section 2). PickPack keeps these maps and adds *sparsity*: it also changes how many keys each query attends to (section 3).
+
+### 1.b Two problems past the training window
 
 Stretching a model beyond its trained window $W$ runs into two problems.
 
 **Distances the model has never seen.** With rotary position embeddings (RoPE), attention sees the *distance* $i - j$ between a query at position $i$ and a key at position $j$, and in training that distance never went past $W$. At 4× the window, more than half of all query–key pairs are farther apart than anything seen in training; at 32×, almost all of them are.
 
-**Too many keys, and too much compute.** Even with every distance back in range, a query at position one million still spreads its softmax over a million keys, while in training it never saw more than $W$. Attention gets flatter and the mass on the relevant evidence gets diluted ([Han et al., 2024](https://arxiv.org/abs/2308.16137); [Nakanishi, 2025](https://arxiv.org/abs/2501.19399)). And every extra token costs quadratically: dense prefill on Qwen3-8B takes 15 s at 128K tokens and 760 s at 1M, 50 times longer for 8 times the tokens. The figure shows how all three grow with the context.
+**Too many keys, and too much compute.** Even with every distance back in range, a query at position one million still spreads its softmax over a million keys, while in training it never saw more than $W$. Attention gets flatter and the mass on the relevant evidence gets diluted ([Han et al., 2024](https://arxiv.org/abs/2308.16137); [Nakanishi, 2025](https://arxiv.org/abs/2501.19399)). On top of this, every extra token costs quadratically: dense prefill on Qwen3-8B takes 15 s at 128K tokens and 760 s at 1M, 50 times longer for 8 times the tokens. The figure shows how all three grow with the context.
 
 <div class="widget" data-widget="grow"></div>
 
-The first problem is about *where* keys sit, and position maps solve it. The second is about *how many* keys each query attends to, which no position map changes.
+The first problem is about *where* keys sit, and **Pack** addresses it by mapping every distance back into the trained range. The second is about *how many* keys each query attends to, which no position map changes; **Pick** addresses it by skipping the blocks of keys that contribute little to the output.
 
 ## 2. Pack: any map that keeps distances in range
 
@@ -45,15 +49,19 @@ Most training-free extension methods are Pack recipes, and they differ in how th
 
 $$\big(\phi_q, \phi_k\big) = \begin{cases} (i,\ j), & i - j < w, \\ \big(\lfloor i/G \rfloor,\ \lfloor j/G \rfloor\big), & \text{otherwise.} \end{cases}$$
 
-DCA ([An et al., 2024](https://proceedings.mlr.press/v235/an24b.html)) splits the sequence into chunks and reuses the same positions inside each one. The figure compares four of these maps on a model trained with a 32K window. Hover over the matrix to zoom in on 16 consecutive keys.
+DCA ([An et al., 2024](https://proceedings.mlr.press/v235/an24b.html)) splits the sequence into chunks and reuses the same positions inside each one. 
+
+The figure below compares four of these maps on a model trained with a 32K window. Hover over the matrix to zoom in on 16 consecutive keys.
 
 <div class="widget" data-widget="pack"></div>
 
-The zoom shows the trade-offs. PI keeps neighbouring tokens apart, but at fractional positions between the ones the model saw in training. Jet-Long uses only positions the model has seen, but gives $G$ neighbouring tokens the same one. DCA keeps neighbours one position apart, but repeats the same positions in every chunk. Each map brings every distance back into range, and none of them changes how many keys a query attends to: the second number in the figure is the same whichever map you pick.
+The zoom shows the trade-offs. PI keeps neighbouring tokens apart, but at fractional positions between the ones the model saw in training. Jet-Long uses only positions the model has seen, but gives $G$ neighbouring tokens the same one. DCA keeps neighbours one position apart, but repeats the same positions in every chunk. Each map brings every distance back into range, but each query still attends to every preceding key.
 
 ## 3. Pick: skip tiles inside the FlashAttention loop
 
 FlashAttention splits the queries and keys into blocks and, for each block of queries, walks over the key blocks one tile at a time. To compute the softmax in one pass it keeps a **running maximum** $u$ of the scores seen so far for each query row.
+
+<figure class="img" style="margin:28px 0"><img style="display:block;width:100%;max-width:100%;height:auto;border-radius:8px" src="assets/flashattention_tiles.png" alt="FlashAttention walks one block of queries over the key tiles, keeping a running maximum u, running sum l and output accumulator O on-chip; the full attention matrix is never written to memory."></figure>
 
 A **Pick rule** decides, inside that loop, whether to compute a tile, using only the tile's scores under the Pack map and a fixed-size summary per query row. It needs no extra pass over the keys, so any Pick rule composes with any Pack recipe. It also runs during decoding, where a decode step is a single query row walking over the cached keys.
 
@@ -67,19 +75,19 @@ How does such a rule behave on a long row of keys? The toy below walks one query
 
 <div class="widget" data-widget="pick"></div>
 
-The first far tile, the attention sink, has a high score; it is always kept and sets a high bar early. Tiles holding real evidence stand well above the bar. Most of the rest fall below it and are skipped, which drops only a little attention mass. Raise the target sparsity and more tiles go; push it far enough and the evidence goes with them.
+The first far tile, the attention sink, has a high score; it is always kept and sets a high bar early. Tiles holding real evidence stand well above the bar. Most of the rest fall below it and are skipped, which drops only a little attention mass.
 
 **Sparsity is a knob.** As in BLASST, we set $\lambda = a/L$ and calibrate $a$ for each task and length to hit a target fraction of skipped tiles. Hitting a sparsity needs no labels, only the prompts. Section 5 sweeps it from 10% to 80%.
 
-**Why the speedup is smaller than the sparsity.** The test needs each tile's scores, so $QK^\top$ is still computed for every tile; a skipped tile saves the exponentials and the product with $V$. The local window and the rest of the layer are unchanged. Skipping half of the far tiles gives about 1.1–1.2×, and more at higher sparsity and longer contexts.
+**Where the speedup comes from.** The skip test reads each tile's scores, so $QK^\top$ is computed for every tile, and each skipped tile saves the exponentials and the product with $V$. Since the local window and the rest of the layer run as before, the gain grows with sparsity and context length: skipping half of the far tiles gives about 1.1–1.2×, and the speedup keeps rising as more tiles are skipped and contexts get longer.
 
 ## 4. Why skipping makes the model more accurate
 
-Our hypothesis is that sparsity partly undoes the crowding of section 1. Pack keeps every distance in range, but squeezes many more keys into that range than the model ever saw, which flattens attention. Skipping the keys that would get almost no weight anyway brings each query's softmax closer to what it looked like in training.
+Our hypothesis is that sparsity partly undoes the crowding of section 1.b. Pack keeps every distance in range, but squeezes many more keys into that range than the model ever saw, which flattens attention. Skipping the keys that would get almost no weight anyway brings each query's softmax closer to what it looked like in training.
 
-To test this we need a ground truth, and beyond the window there is none. So we **simulate an extension inside the window**. We pretend Qwen3-8B (trained on 32K) was trained on only $W/G$ tokens, apply the Pack recipe built for that smaller window to a 32K-token input, and compare its attention output with ordinary dense attention on the same input, which is the model's own computation. Pick lowers the relative error of the attention output from 0.156 to 0.122 when simulating a 2× extension, and from 0.241 to 0.216 at 4×, by 21% and 11%. Sparsity moves the extended attention toward what the model computes inside its trained window.
+To test this we need a ground truth, and beyond the window there is none. So we **simulate an extension inside the window**: we pretend Qwen3-8B, trained on $W =$ 32K, was trained on only $W/G$ tokens, where $G$ is the extension factor (the group size from section 2). A 32K-token input is then $G$ times longer than this pretend window, yet still inside the real one, so dense attention at its true positions gives the model's own output as a reference. We run Jet-Long's Pack map, built for the pretend window, on the same input, with and without Pick, and measure how far each output is from that reference. Pick lowers the relative error from 0.156 to 0.122 when simulating a 2× extension, and from 0.241 to 0.216 at 4×, by 21% and 11%. Sparsity moves the extended attention toward what the model computes inside its trained window.
 
-**LogN scaling attacks the same problem from another side.** It sharpens the attention of queries beyond the window by scaling each query in proportion to the log of its position ([Bai et al., 2023](https://arxiv.org/abs/2309.16609); [Nakanishi, 2025](https://arxiv.org/abs/2501.19399)):
+**LogN scaling complements Pick on the same problem.** It sharpens the attention of queries beyond the window by scaling each query in proportion to the log of its position ([Bai et al., 2023](https://arxiv.org/abs/2309.16609); [Nakanishi, 2025](https://arxiv.org/abs/2501.19399)):
 
 $$q_i \leftarrow \tau(i)\, q_i, \qquad \tau(i) = \max\!\left(1,\ \frac{\log(i+1)}{\log W}\right).$$
 
@@ -105,9 +113,9 @@ If the gains come from sparsity, they should not depend on one map or one model.
 
 <div class="widget" data-widget="anypack"></div>
 
-On Qwen3-8B, Pick keeps or improves accuracy under all three maps: by up to 2.05 RULER points with Jet-Long's map, by 3.56 when both arms use LogN scaling, and within 0.13 points with DCA. The gain holds for Jet-Long local windows of 1K, 2K and 4K tokens. On Mistral-7B and Llama-3.1-8B, with Jet-Long and DCA, Pick changes accuracy by between −0.3 and +0.6 points. Across Qwen3 sizes from 1.7B to 14B, it is more accurate in seven of the eight size–length combinations, with or without LogN.
+On Qwen3-8B, Pick keeps or improves accuracy under all three maps: by up to 2.05 RULER points with Jet-Long's map, by 3.56 when both arms use LogN scaling, and within 0.13 points with DCA. The gain holds for Jet-Long local windows of 1K, 2K and 4K tokens. Across Qwen3 sizes from 1.7B to 14B, it is more accurate in seven of the eight size–length combinations, with or without LogN.
 
-### Sparsity: lower latency, and often higher accuracy
+### Sparsity lowers latency and raises accuracy
 
 How much should Pick skip? We swept the sparsity from 0 to 80% on Qwen3-1.7B and Qwen3-8B at 64K and 128K, scoring 100 prompts on each of four hard RULER tasks and timing prefill on an H100.
 
@@ -142,9 +150,9 @@ Several methods already combine token selection with remapped positions: they pi
 |---|---|---|
 | InfLLM | 29.00 | 24.17 |
 | ReAttention | 40.17 | 36.17 |
-| Jet-Long map alone | 56.13 | 40.87 |
-| PickPack | 64.27 | 46.07 |
-| PickPack + LogN | **64.83** | **65.80** |
+| <span style="font-variant:small-caps">Pack</span><sub>JL</sub> | 56.13 | 40.87 |
+| <span style="font-variant:small-caps">Pick</span><sub>BL</sub> ∘ <span style="font-variant:small-caps">Pack</span><sub>JL</sub> | 64.27 | 46.07 |
+| <span style="font-variant:small-caps">Pick</span><sub>BL</sub> ∘ <span style="font-variant:small-caps">Pack</span><sub>JL</sub> + LogN | **64.83** | **65.80** |
 
 ## Limitations and what's next
 

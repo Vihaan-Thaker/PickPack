@@ -147,3 +147,7 @@ details.data th:first-child, details.data td:first-child { text-align: left; }
 
 svg.chart text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 svg.chart, canvas { -webkit-user-select: none; user-select: none; }
+
+/* static figures (images) */
+article figure.img { margin: 28px 0; }
+article figure.img img { display: block; width: 100%; height: auto; border-radius: 8px; }
