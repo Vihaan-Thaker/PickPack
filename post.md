@@ -14,8 +14,8 @@
 
 Our main findings:
 
-1. **Sparsity improves context extension, whichever position map it is added to.** On Qwen3-8B, Pick keeps or improves accuracy with Jet-Long's map, DCA and a three-region map, gaining up to 3.56 RULER points over the same map without it. It holds on Mistral and Llama-3.1 as well.
-2. **Higher sparsity lowers latency and, up to a point, increases accuracy.** On Qwen3-8B at 128K, every sparsity level from 40% to 80% is significantly more accurate than skipping nothing, while prefill gets 1.16–1.34× faster.
+1. **Sparsity improves context extension, whichever position map it is added to.** On Qwen3-8B, Pick keeps or improves accuracy with Jet-Long's map, DCA and a three-region map, gaining up to 3.56 RULER points over the same map without it.
+2. **Higher sparsity lowers latency and raises accuracy.** On Qwen3-8B at 128K, every sparsity level from 40% to 80% is significantly more accurate than skipping nothing, while prefill gets 1.16–1.34× faster.
 3. **It beats the recipes Qwen ships with its models.** Swapping the released YaRN or DCA recipe for PickPack on Qwen2.5, Qwen3.5 and Qwen3.8 is 1.0–11.0 points more accurate and up to 1.2× faster, from 128K to one million tokens.
 4. **It extends to four million tokens.** That is 16× the window Qwen3.5-9B was trained on, and PickPack reaches 34.0 QAMPARI coverage there against 22.4 for YaRN, with Pick accounting for 9.3 of those 11.6 points of gain.
 
