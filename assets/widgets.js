@@ -941,7 +941,7 @@
     function draw() {
       metricBox.style.display = view === 'beyond' ? '' : 'none';
       if (view === 'released') {
-        sub.textContent = 'The released recipe (YaRN ×4 or DCA, dense attention) against PickPack (Jet-Long map + Pick + LogN), without training. Speedup per query over dense attention.';
+        sub.textContent = 'The released recipe (YaRN ×4 or DCA, dense attention) against PickPack (Jet-Long map + Pick + LogN), without training. Speedup per query over dense attention, on H100 GPUs.';
         legend.replaceChildren(legendItem('Released recipe', '--base'), legendItem('PickPack', '--s1'));
         svg.setAttribute('aria-label', 'Released recipe vs PickPack accuracy');
         dotPlot(root, svg, tip, RELEASED.map(r => ({ ...r, right: r.sp.toFixed(2) + '×' })),

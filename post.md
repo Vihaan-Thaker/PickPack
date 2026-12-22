@@ -101,7 +101,7 @@ Inside the window $\tau = 1$, so the model is unchanged there. Because $\tau$ de
 
 ## 5. Results
 
-We evaluate on RULER (synthetic retrieval and aggregation), LOFT (retrieval-augmented QA over real corpora) and PG-19 (language modeling on books).
+We evaluate on RULER (synthetic retrieval and aggregation) and LOFT (retrieval-augmented QA over real corpora).
 
 ### Pick on top of any Pack
 
@@ -145,8 +145,7 @@ Several methods already combine token selection with remapped positions: they pi
 | InfLLM | 29.00 | 24.17 |
 | ReAttention | 40.17 | 36.17 |
 | <span style="font-variant:small-caps">Pack</span><sub>JL</sub> | 56.13 | 40.87 |
-| <span style="font-variant:small-caps">Pick</span><sub>BL</sub> ∘ <span style="font-variant:small-caps">Pack</span><sub>JL</sub> | 64.27 | 46.07 |
-| <span style="font-variant:small-caps">Pick</span><sub>BL</sub> ∘ <span style="font-variant:small-caps">Pack</span><sub>JL</sub> + LogN | **64.83** | **65.80** |
+| <span style="font-variant:small-caps">Pick</span><sub>BL</sub> ∘ <span style="font-variant:small-caps">Pack</span><sub>JL</sub> | **64.27** | **46.07** |
 
 ## Limitations and what's next
 
