@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 540" width="680" height="540" role="img" aria-label="FlashAttention tile by tile">
+<style>
+svg{--bg:#f7f7f8;--card:#fff;--ink:#191919;--ink2:#555;--line:#c2c2c2;--q:#1b64be;--k:#c2501a;--st:#008a6f;--hi:#257de0}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#222;--ink:#efefef;--ink2:#b4b4b4;--line:#555;--q:#6aabf1;--k:#f08a50;--st:#2fcaa8;--hi:#338ced}}
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:12.5px;fill:var(--ink2)}
+.h{font-size:14px;font-weight:650;fill:var(--ink)}
+.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;fill:var(--ink)}
+.q{fill:var(--q);font-weight:600}.k{fill:var(--k);font-weight:600}.s{fill:var(--st);font-weight:600}
+.sub{font-size:9.5px}.big{font-size:17px}
+.c{fill:var(--card);stroke:var(--line)}.p{fill:var(--bg);stroke:var(--line)}
+.sl{stroke:var(--st);fill:none;stroke-width:1.6}
+</style>
+<defs>
+<pattern id="x" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" style="stroke:var(--line)" stroke-width="1.6"/></pattern>
+<marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--st)"/></marker>
+<marker id="b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--ink)"/></marker>
+</defs>
+<rect width="680" height="540" rx="10" style="fill:var(--bg)"/>
+<text x="172" y="28" class="h" text-anchor="middle">Attention matrix, split into tiles</text>
+<text x="172" y="49" class="k" text-anchor="middle">keys / values</text>
+<text x="82.0" y="69" class="k" text-anchor="middle">K1</text>
+<text x="142.0" y="69" class="k" text-anchor="middle">K2</text>
+<text x="202.0" y="69" class="k" text-anchor="middle">K3</text>
+<text x="262.0" y="69" class="k" text-anchor="middle">K4</text>
+<text x="42" y="112.0" class="q" text-anchor="end">Q1</text>
+<rect x="52" y="78" width="60" height="60" class="c"/>
+<path d="M52 78h60v60z" fill="url(#x)"/>
+<rect x="112" y="78" width="60" height="60" class="c"/>
+<rect x="112" y="78" width="60" height="60" fill="url(#x)"/>
+<rect x="172" y="78" width="60" height="60" class="c"/>
+<rect x="172" y="78" width="60" height="60" fill="url(#x)"/>
+<rect x="232" y="78" width="60" height="60" class="c"/>
+<rect x="232" y="78" width="60" height="60" fill="url(#x)"/>
+<text x="42" y="172.0" class="q" text-anchor="end">Q2</text>
+<rect x="52" y="138" width="60" height="60" class="c"/>
+<rect x="112" y="138" width="60" height="60" class="c"/>
+<path d="M112 138h60v60z" fill="url(#x)"/>
+<rect x="172" y="138" width="60" height="60" class="c"/>
+<rect x="172" y="138" width="60" height="60" fill="url(#x)"/>
+<rect x="232" y="138" width="60" height="60" class="c"/>
+<rect x="232" y="138" width="60" height="60" fill="url(#x)"/>
+<text x="42" y="232.0" class="q" text-anchor="end">Q3</text>
+<rect x="52" y="198" width="60" height="60" class="c"/>
+<rect x="112" y="198" width="60" height="60" class="c"/>
+<rect x="172" y="198" width="60" height="60" class="c"/>
+<path d="M172 198h60v60z" fill="url(#x)"/>
+<rect x="232" y="198" width="60" height="60" class="c"/>
+<rect x="232" y="198" width="60" height="60" fill="url(#x)"/>
+<text x="42" y="292.0" class="q" text-anchor="end">Q4</text>
+<rect x="52" y="258" width="60" height="60" class="c"/>
+<rect x="112" y="258" width="60" height="60" class="c"/>
+<rect x="172" y="258" width="60" height="60" class="c"/>
+<rect x="232" y="258" width="60" height="60" class="c"/>
+<path d="M232 258h60v60z" fill="url(#x)"/>
+<rect x="52" y="198" width="240" height="60" style="fill:var(--hi);stroke:var(--hi)" fill-opacity=".13" stroke-width="1.5"/>
+<path d="M172 198L350 44M172 258L350 336" style="stroke:var(--hi)" stroke-dasharray="4 4" fill="none"/>
+<rect x="112" y="198" width="60" height="60" style="fill:var(--hi);stroke:var(--hi)" fill-opacity=".35" stroke-width="2.5"/>
+<text x="82.0" y="232" class="t" text-anchor="middle">done</text>
+<text x="142.0" y="232" text-anchor="middle" style="fill:var(--ink);font-weight:650">current</text>
+<text x="179" y="251" class="t" text-anchor="start">next</text>
+<path d="M64 242H175" style="stroke:var(--ink)" stroke-width="1.5" marker-end="url(#b)"/>
+<rect x="52" y="332" width="14" height="14" class="c"/><rect x="52" y="332" width="14" height="14" fill="url(#x)"/>
+<text x="73" y="344" class="t" text-anchor="start">masked: keys after the query</text>
+<text x="507" y="28" class="h" text-anchor="middle">Inside the current tile (Q3 × K2)</text>
+<rect x="350" y="44" width="314" height="292" rx="8" class="c"/>
+<text x="364" y="68" class="t" text-anchor="start">1</text>
+<text x="384" y="68" class="m" text-anchor="start">S = <tspan class="q">Q</tspan><tspan class="k">K</tspan><tspan class="k sub" dy="-5">T</tspan><tspan dy="5"> / √d</tspan></text>
+<text x="384" y="86" class="t" text-anchor="start">scores for this tile</text>
+<text x="364" y="115" class="t" text-anchor="start">2</text>
+<text x="384" y="115" class="m" text-anchor="start">m̃ = rowmax(S)</text>
+<text x="384" y="133" class="t" text-anchor="start">largest score in each row</text>
+<text x="364" y="162" class="t" text-anchor="start">3</text>
+<text x="384" y="162" class="m" text-anchor="start"><tspan class="s">u</tspan> ← max(<tspan class="s">u</tspan>, m̃)</text>
+<text x="384" y="180" class="t" text-anchor="start">update the running maximum</text>
+<path d="M632 175H650" class="sl"/><circle cx="632" cy="175" r="3" style="fill:var(--st)"/>
+<text x="364" y="209" class="t" text-anchor="start">4</text>
+<text x="384" y="209" class="m" text-anchor="start">P = exp(S − <tspan class="s">u</tspan>)</text>
+<text x="384" y="227" class="t" text-anchor="start">exponentials, scaled to avoid overflow</text>
+<text x="364" y="256" class="t" text-anchor="start">5</text>
+<text x="384" y="256" class="m" text-anchor="start"><tspan class="s">ℓ</tspan> ← <tspan class="s">ℓ</tspan>·exp(<tspan class="s">u</tspan><tspan class="sub" dy="3">old</tspan><tspan dy="-3"> </tspan>− <tspan class="s">u</tspan>) + rowsum(P)</text>
+<text x="384" y="274" class="t" text-anchor="start">update the running sum</text>
+<path d="M632 269H650" class="sl"/><circle cx="632" cy="269" r="3" style="fill:var(--st)"/>
+<text x="364" y="303" class="t" text-anchor="start">6</text>
+<text x="384" y="303" class="m" text-anchor="start"><tspan class="s">O</tspan> ← <tspan class="s">O</tspan>·exp(<tspan class="s">u</tspan><tspan class="sub" dy="3">old</tspan><tspan dy="-3"> </tspan>− <tspan class="s">u</tspan>) + P<tspan class="k">V</tspan></text>
+<text x="384" y="321" class="t" text-anchor="start">update the running output</text>
+<path d="M632 316H650" class="sl"/><circle cx="632" cy="316" r="3" style="fill:var(--st)"/>
+<path d="M650 175V362H208V382" class="sl" marker-end="url(#a)"/>
+<rect x="16" y="384" width="384" height="112" rx="8" class="c"/>
+<text x="30" y="405" class="h" text-anchor="start">Kept on-chip, per query row</text>
+<text x="30" y="443" class="m s" text-anchor="start">u</text>
+<rect x="45" y="424" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="45" y="437" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="45" y="450" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="45" y="463" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<text x="66" y="446" class="t" text-anchor="start">running</text>
+<text x="66" y="462" class="t" text-anchor="start">maximum</text>
+<text x="142" y="443" class="m s" text-anchor="start">ℓ</text>
+<rect x="157" y="424" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="157" y="437" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="157" y="450" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="157" y="463" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<text x="178" y="446" class="t" text-anchor="start">running</text>
+<text x="178" y="462" class="t" text-anchor="start">sum</text>
+<text x="238" y="443" class="m s" text-anchor="start">O</text>
+<rect x="253" y="424" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="267" y="424" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="281" y="424" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="295" y="424" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="309" y="424" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="253" y="437" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="267" y="437" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="281" y="437" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="295" y="437" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="309" y="437" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="253" y="450" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="267" y="450" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="281" y="450" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="295" y="450" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="309" y="450" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="253" y="463" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="267" y="463" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="281" y="463" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="295" y="463" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<rect x="309" y="463" width="14" height="13" style="fill:var(--st);stroke:var(--st)" fill-opacity=".14"/>
+<text x="330" y="446" class="t" text-anchor="start">running</text>
+<text x="330" y="462" class="t" text-anchor="start">output</text>
+<text x="268" y="490" class="t" text-anchor="start">d values</text>
+<path d="M400 440H434" style="stroke:var(--ink)" stroke-width="1.5" marker-end="url(#b)"/>
+<rect x="436" y="384" width="228" height="112" rx="8" class="c"/>
+<text x="550" y="405" class="h" text-anchor="middle">After the last key tile</text>
+<text x="550" y="440" class="m big" text-anchor="middle">output = <tspan class="s">O</tspan> / <tspan class="s">ℓ</tspan></text>
+<text x="550" y="466" class="t" text-anchor="middle">written to GPU memory (HBM)</text>
+<text x="340" y="522" class="t" text-anchor="middle">S and P are discarded after each tile, so the full attention matrix is never stored.</text>
+</svg>

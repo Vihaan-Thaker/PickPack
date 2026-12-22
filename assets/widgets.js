@@ -571,7 +571,7 @@
   // series: [{key, name, color, hollow}], rows: [{label, sub, <key>: value, right}]
   // =====================================================================
   function dotPlot(root, svg, tip, rows, series, opts) {
-    const VW = 720, rowH = opts.rowH || 34, M = { l: opts.left || 150, r: 64, t: 24, b: 34 };
+    const VW = 720, rowH = opts.rowH || 34, M = { l: opts.left || 150, r: opts.rightW || 64, t: 24, b: 34 };
     const VH = M.t + rows.length * rowH + M.b;
     svg.setAttribute('viewBox', `0 0 ${VW} ${VH}`); svg.setAttribute('width', VW);
     svg.replaceChildren();
@@ -582,7 +582,8 @@
       svg.append(s('text', { x: x(v), y: VH - M.b + 15, 'text-anchor': 'middle', 'font-size': 11, fill: c('--ink-3') }, v));
     }
     svg.append(s('text', { x: M.l, y: VH - 3, 'font-size': 11, fill: c('--ink-3') }, opts.xlabel));
-    if (opts.rightHead) svg.append(s('text', { x: VW - 4, y: M.t - 10, 'text-anchor': 'end', 'font-size': 11, fill: c('--ink-3') }, opts.rightHead));
+    const cols = v => { const a = [].concat(v); return a.map((t, k) => [t, VW - 4 - (a.length - 1 - k) * 70]); };   // one or more right-hand columns
+    if (opts.rightHead) cols(opts.rightHead).forEach(([t, tx]) => svg.append(s('text', { x: tx, y: M.t - 10, 'text-anchor': 'end', 'font-size': 11, fill: c('--ink-3') }, t)));
     rows.forEach((r, i) => {
       const cy = M.t + i * rowH + rowH / 2;
       if (r.groupStart && i > 0) svg.append(s('line', { x1: 0, x2: VW, y1: cy - rowH / 2, y2: cy - rowH / 2, stroke: c('--rule') }));
@@ -590,7 +591,7 @@
       svg.append(s('line', { x1: x(Math.min(...vals)), x2: x(Math.max(...vals)), y1: cy, y2: cy, stroke: c('--axis'), 'stroke-width': 2 }));
       svg.append(s('text', { x: M.l - 12, y: cy + (r.sub ? -2 : 4), 'text-anchor': 'end', 'font-size': 12, fill: c('--ink') }, r.label));
       if (r.sub) svg.append(s('text', { x: M.l - 12, y: cy + 12, 'text-anchor': 'end', 'font-size': 10.5, fill: c('--ink-3') }, r.sub));
-      if (r.right) svg.append(s('text', { x: VW - 4, y: cy + 4, 'text-anchor': 'end', 'font-size': 12, 'font-weight': 600, fill: c('--ink-2') }, r.right));
+      if (r.right) cols(r.right).forEach(([t, tx]) => svg.append(s('text', { x: tx, y: cy + 4, 'text-anchor': 'end', 'font-size': 12, 'font-weight': 600, fill: c('--ink-2') }, t)));
       [...series].sort((p, q) => (p.hollow ? 1 : 0) - (q.hollow ? 1 : 0)).forEach(se => {
         const v = r[se.key]; if (v === null || v === undefined) return;
         const dot = se.hollow
@@ -731,49 +732,46 @@
   }
 
   // =====================================================================
-  // 4. ANYPACK: Pack alone vs Pick ∘ Pack, across maps and model sizes
+  // 4. ANYPACK: Pack alone vs Pick ∘ Pack vs Pick ∘ Pack + LogN, across maps and model sizes.
+  // Pack is always without LogN, as in the paper's Tables 1 and 2. Rows: [label, sub, pack, pick, pick + LogN]; null = not run.
   // =====================================================================
   const ANY = {
     maps: {
-      note: 'Qwen3-8B base (trained on 32K), all 13 RULER tasks, Pick at 50% sparsity.',
+      note: 'Qwen3-8B base (trained on 32K), all 13 RULER tasks, Pick at 50% sparsity. Pack alone is without LogN. The 1K and 4K windows were not run with LogN.',
       min: 60, max: 90, step: 5, xlabel: 'RULER-13 accuracy',
       lengths: {
-        '64K': [['Jet-Long', 'local window 2K', 84.17, 84.71], ['Jet-Long + LogN', 'local window 2K', 84.26, 85.77], ['Jet-Long', 'local window 1K', 83.95, 84.43], ['Jet-Long', 'local window 4K', 82.06, 82.67], ['Three-region', '', 77.82, 78.03], ['DCA', '', 69.42, 69.29]],
-        '128K': [['Jet-Long', 'local window 2K', 70.00, 72.05], ['Jet-Long + LogN', 'local window 2K', 75.32, 78.88], ['Jet-Long', 'local window 1K', 69.59, 71.89], ['Jet-Long', 'local window 4K', 70.58, 72.28], ['Three-region', '', 65.71, 67.17], ['DCA', '', 64.47, 64.43]]
+        '64K': [['Jet-Long', 'local window 2K', 84.17, 84.71, 85.77], ['Jet-Long', 'local window 1K', 83.95, 84.43, null], ['Jet-Long', 'local window 4K', 82.06, 82.67, null], ['Three-region', '', 77.82, 78.03, 75.79], ['DCA', '', 69.42, 69.29, 69.52]],
+        '128K': [['Jet-Long', 'local window 2K', 70.00, 72.05, 78.88], ['Jet-Long', 'local window 1K', 69.59, 71.89, null], ['Jet-Long', 'local window 4K', 70.58, 72.28, null], ['Three-region', '', 65.71, 67.17, 66.17], ['DCA', '', 64.47, 64.43, 62.98]]
       }
     },
     sizes: {
-      note: 'Qwen3 base models (trained on 32K), four hard RULER tasks (MK2, VT, FWE, QA1), Jet-Long map, Pick at 47–50% sparsity.',
+      note: 'Qwen3 base models (trained on 32K), four hard RULER tasks (MK2, VT, FWE, QA1), Jet-Long map, Pick at 47–50% sparsity. Pack alone is without LogN.',
       min: 45, max: 90, step: 5, xlabel: 'RULER-4 accuracy',
-      plain: { '64K': [[62.98, 64.05], [76.98, 75.88], [82.70, 84.02], [84.22, 85.08]], '128K': [[47.30, 49.27], [59.30, 60.55], [71.58, 74.15], [79.45, 80.72]] },
-      logn: { '64K': [[58.13, 63.12], [78.98, 79.77], [82.88, 83.80], [85.85, 85.02]], '128K': [[54.43, 56.08], [67.73, 69.83], [79.15, 79.90], [82.68, 83.50]] }
+      lengths: {
+        '64K': [['Qwen3-1.7B', '', 62.98, 64.05, 63.12], ['Qwen3-4B', '', 76.98, 75.88, 79.77], ['Qwen3-8B', '', 82.70, 84.02, 83.80], ['Qwen3-14B', '', 84.22, 85.08, 85.02]],
+        '128K': [['Qwen3-1.7B', '', 47.30, 49.27, 56.08], ['Qwen3-4B', '', 59.30, 60.55, 69.83], ['Qwen3-8B', '', 71.58, 74.15, 79.90], ['Qwen3-14B', '', 79.45, 80.72, 83.50]]
+      }
     }
   };
   function anypackWidget(root) {
-    let view = 'maps', L = '128K', logn = 'plain';
+    let view = 'maps', L = '128K';
     const tip = tooltip(root);
-    const svg = s('svg', { class: 'chart', role: 'img', 'aria-label': 'Accuracy of Pack alone and Pick on top of Pack' });
+    const svg = s('svg', { class: 'chart', role: 'img', 'aria-label': 'Accuracy of Pack alone, Pick on top of Pack, and Pick on top of Pack with LogN scaling' });
     const note = h('p', { class: 'w-sub', style: 'margin:0 0 6px' });
-    const lenBox = h('span', {}, h('span', { class: 'w-label' }, 'Context'), seg('Context length', [{ value: '64K', label: '64K' }, { value: '128K', label: '128K' }], L, v => { L = v; draw(); }));
-    const lognBox = h('span', {}, h('span', { class: 'w-label' }, 'LogN scaling'), seg('LogN scaling', [{ value: 'plain', label: 'off' }, { value: 'logn', label: 'on (both arms)' }], logn, v => { logn = v; draw(); }));
-    const series = [{ key: 'pack', name: 'Pack alone (dense)', color: '--s1', hollow: true }, { key: 'pick', name: 'Pick ∘ Pack', color: '--s1' }];
+    const series = [{ key: 'pack', name: 'Pack alone (dense)', color: '--s1', hollow: true }, { key: 'pick', name: 'Pick ∘ Pack', color: '--s1' }, { key: 'logn', name: 'Pick ∘ Pack + LogN', color: '--s2' }];
     root.append(
       h('p', { class: 'w-title' }, 'Adding Pick on top of a Pack recipe'),
       h('div', { class: 'w-controls' },
         seg('View', [{ value: 'maps', label: 'Position maps' }, { value: 'sizes', label: 'Model sizes' }], view, v => { view = v; draw(); }),
-        lenBox, lognBox),
+        h('span', {}, h('span', { class: 'w-label' }, 'Context'), seg('Context length', [{ value: '64K', label: '64K' }, { value: '128K', label: '128K' }], L, v => { L = v; draw(); }))),
       note,
       h('div', { class: 'legend' }, series.map(se => legendItem(se.name, se.color, se.hollow))),
       svg);
     function draw() {
       const cfg = ANY[view];
-      note.textContent = cfg.note;
-      lognBox.style.display = view === 'sizes' ? '' : 'none';
-      let rows;
-      if (view === 'maps') rows = cfg.lengths[L].map(([label, sub, pack, pick]) => ({ label, sub, pack, pick }));
-      else rows = ['1.7B', '4B', '8B', '14B'].map((m, i) => ({ label: 'Qwen3-' + m, pack: cfg[logn][L][i][0], pick: cfg[logn][L][i][1] }));
-      rows.forEach(r => { r.right = signed(r.pick - r.pack, cfg.digits ?? 2); });
-      dotPlot(root, svg, tip, rows, series, { min: cfg.min, max: cfg.max, step: cfg.step, xlabel: cfg.xlabel, rightHead: 'Pick adds', left: 190, rowH: 36, digits: cfg.digits ?? 2 });
+      note.textContent = cfg.note + " Right: change from Pack alone.";
+      const rows = cfg.lengths[L].map(([label, sub, pack, pick, logn]) => ({ label, sub, pack, pick, logn, right: [signed(pick - pack), logn === null ? '–' : signed(logn - pack)] }));
+      dotPlot(root, svg, tip, rows, series, { min: cfg.min, max: cfg.max, step: cfg.step, xlabel: cfg.xlabel, rightHead: ['Pick', 'Pick + LogN'], left: 130, rightW: 136, rowH: 36, digits: 2 });
     }
     draw();
     return draw;

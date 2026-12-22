@@ -10,14 +10,14 @@
       wt-sparsity-probe (what Pick skips; assets/data/probe_qwen3_8b.json).
 -->
 
-**PickPack** is a training-free method that lets a model operate far past the context window it was trained on, while reducing the quadratic cost of attention involved in the computation. It works inside a single FlashAttention pass: **Pack** maps every query–key pair back into the trained window, using any training-free position map such as Position Interpolation, DCA or Jet-Long, and **Pick** skips the blocks of keys that contribute little to the output. Surprisingly, skipping keys past the training window improves both accuracy and speed. PickPack matches or beats dense attention under the same map while running faster, and it beats the context-extension recipes that Qwen ships with its released models at every length from 128K to four million tokens.
+**PickPack** is a training-free method that lets a model operate far past the context window it was trained on, while reducing the quadratic cost of attention involved in the computation. It works inside a single FlashAttention pass: **Pack** maps every query–key pair back into the trained window, using any training-free position map such as Position Interpolation, DCA or Jet-Long, and **Pick** skips the blocks of keys with negligible attention mass. Surprisingly, skipping keys past the training window improves both accuracy and speed. PickPack matches or beats dense attention under the same map while running faster, and it beats the context-extension recipes that Qwen ships with its released models at every length from 128K to four million tokens.
 
-Our main findings:
+Our contributions:
 
-1. **Sparsity improves context extension, whichever position map it is added to.** On Qwen3-8B, Pick keeps or improves accuracy with Jet-Long's map, DCA and a three-region map, gaining up to 3.56 RULER points over the same map without it.
-2. **Higher sparsity lowers latency and raises accuracy.** On Qwen3-8B at 128K, every sparsity level from 40% to 80% is significantly more accurate than skipping nothing, while prefill gets 1.16–1.34× faster.
-3. **It beats the recipes Qwen ships with its models.** Swapping the released YaRN or DCA recipe for PickPack on Qwen2.5, Qwen3.5 and Qwen3.8 is 1.0–11.0 points more accurate and up to 1.2× faster, from 128K to one million tokens.
-4. **It extends to four million tokens.** That is 16× the window Qwen3.5-9B was trained on, and PickPack reaches 34.0 QAMPARI coverage there against 22.4 for YaRN, with Pick accounting for 9.3 of those 11.6 points of gain.
+1. **Two independent, composable operators.** Pack decides *where* each key sits, and Pick decides *which* key blocks to compute. The two are decoupled, so any Pick rule composes with any Pack recipe within a single FlashAttention pass.
+2. **Sparsity improves accuracy as well as speed.** With the position map fixed, adding Pick makes Qwen3-8B 2.05 points more accurate on RULER at 128K and 1.21× faster.
+3. **A drop-in replacement for released recipes.** Without any training, PickPack beats the YaRN and DCA recipes that Qwen ships with its models, by 1.0 to 11.0 points.
+4. **Extension to four million tokens.** At 16× the trained window of Qwen3.5-9B, PickPack reaches 34.0 QAMPARI coverage, against 22.4 for YaRN.
 
 ## 1. Introduction
 
@@ -59,11 +59,11 @@ The zoom shows the trade-offs. PI keeps neighbouring tokens apart, but at fracti
 
 ## 3. Pick: skip tiles inside the FlashAttention loop
 
-FlashAttention splits the queries and keys into blocks and, for each block of queries, walks over the key blocks one tile at a time. To compute the softmax in one pass it keeps a **running maximum** $u$ of the scores seen so far for each query row.
+FlashAttention splits the queries and keys into blocks and, for each block of queries, it loops over the key blocks one tile at a time. To compute the softmax in one pass it keeps a **running maximum** $u$ of the scores seen so far for each query row.
 
-<figure class="img" style="margin:28px 0"><img style="display:block;width:100%;max-width:100%;height:auto;border-radius:8px" src="assets/flashattention_tiles.png" alt="FlashAttention walks one block of queries over the key tiles, keeping a running maximum u, running sum l and output accumulator O on-chip; the full attention matrix is never written to memory."></figure>
+<figure class="img" style="margin:28px 0"><img style="display:block;width:100%;max-width:100%;height:auto;border-radius:8px" src="assets/flashattention_tiles.svg" alt="FlashAttention walks one block of queries over the key tiles, keeping a running maximum u, running sum l and output accumulator O on-chip; the full attention matrix is never written to memory."></figure>
 
-A **Pick rule** decides, inside that loop, whether to compute a tile, using only the tile's scores under the Pack map and a fixed-size summary per query row. It needs no extra pass over the keys, so any Pick rule composes with any Pack recipe. It also runs during decoding, where a decode step is a single query row walking over the cached keys.
+A **Pick rule** decides, inside that loop, whether to compute a tile, using only the tile's scores under the Pack map and a fixed-size summary per query row. It needs no extra pass over the keys, so any Pick rule composes with any Pack recipe. It also runs during decoding, where a decode step is a single query row attending to the cached keys.
 
 The rule we use is BLASST's ([Yuan et al., 2026](https://arxiv.org/abs/2512.12087)). It keeps a tile only if some row comes close to its running maximum:
 
@@ -71,7 +71,7 @@ $$\text{keep the tile} \iff \max_{r}\ \big(\tilde m_r - u_r\big) \ \ge\ \log \la
 
 where $\tilde m_r$ is row $r$'s largest score in the tile. Otherwise the kernel skips the exponentials and the product with the values for that tile. Every key in a skipped tile scores at least $\log(1/\lambda)$ below the best score already seen, so its softmax weight would have been below $\lambda$. BLASST uses this test inside the trained window; we apply it beyond the window, to the scores *under the Pack map*.
 
-How does such a rule behave on a long row of keys? The toy below walks one query row through the far tiles, after the local window has been computed in full.
+How does such a rule behave on a long row of keys? The toy example below runs Pick on one query row, tile by tile, after the local window has been computed in full.
 
 <div class="widget" data-widget="pick"></div>
 
@@ -81,11 +81,17 @@ The first far tile, the attention sink, has a high score; it is always kept and 
 
 **Where the speedup comes from.** The skip test reads each tile's scores, so $QK^\top$ is computed for every tile, and each skipped tile saves the exponentials and the product with $V$. Since the local window and the rest of the layer run as before, the gain grows with sparsity and context length: skipping half of the far tiles gives about 1.1–1.2×, and the speedup keeps rising as more tiles are skipped and contexts get longer.
 
+### A more efficient Pick means lower latency
+
+BLASST's rule is one choice of Pick. Any sparse attention rule that decides inside the FlashAttention loop, needs no extra pass over the keys, and keeps only a fixed-size state is a valid Pick, and it works with any Pack recipe.
+
+BLASST needs a tile's scores before it can skip it, so it still computes $QK^\top$ for every tile. A more efficient Pick, one that rejects a tile from a cheaper signal before computing its scores, would save that cost too and lower latency further, with no change to Pack.
+
 ## 4. Why skipping makes the model more accurate
 
-Our hypothesis is that sparsity partly undoes the crowding of section 1.b. Pack keeps every distance in range, but squeezes many more keys into that range than the model ever saw, which flattens attention. Skipping the keys that would get almost no weight anyway brings each query's softmax closer to what it looked like in training.
+Our hypothesis is that sparsity partly undoes the crowding of section 1.b. Pack keeps every distance in range, but squeezes many more keys into that range than the model ever saw, which flattens attention. Skipping the keys that carry negligible attention mass brings each query's attention distribution closer to what the model saw in training.
 
-To test this we need a ground truth, and beyond the window there is none. So we **simulate an extension inside the window**: we pretend Qwen3-8B, trained on $W =$ 32K, was trained on only $W/G$ tokens, where $G$ is the extension factor (the group size from section 2). A 32K-token input is then $G$ times longer than this pretend window, yet still inside the real one, so dense attention at its true positions gives the model's own output as a reference. We run Jet-Long's Pack map, built for the pretend window, on the same input, with and without Pick, and measure how far each output is from that reference. Pick lowers the relative error from 0.156 to 0.122 when simulating a 2× extension, and from 0.241 to 0.216 at 4×, by 21% and 11%. Sparsity moves the extended attention toward what the model computes inside its trained window.
+To test this we need a ground truth, and beyond the window there is none. So we **simulate an extension inside the window**: we pretend Qwen3-8B, trained on $W =$ 32K, was trained on only $W/G$ tokens, where $G$ is the extension factor (the group size from section 2). A 32K-token input is then $G$ times longer than this pretend window, yet still inside the real one, so dense attention at its true positions gives the model's own output as a reference. We run Jet-Long's Pack map, built for the pretend window, on the same input, with and without Pick, and measure the relative $\ell_2$ error of each attention output against that reference. Pick lowers the relative error from 0.156 to 0.122 when simulating a 2× extension, and from 0.241 to 0.216 at 4×. Sparsity moves the extended attention toward what the model computes inside its trained window.
 
 **LogN scaling complements Pick on the same problem.** It sharpens the attention of queries beyond the window by scaling each query in proportion to the log of its position ([Bai et al., 2023](https://arxiv.org/abs/2309.16609); [Nakanishi, 2025](https://arxiv.org/abs/2501.19399)):
 
@@ -93,19 +99,9 @@ $$q_i \leftarrow \tau(i)\, q_i, \qquad \tau(i) = \max\!\left(1,\ \frac{\log(i+1)
 
 Inside the window $\tau = 1$, so the model is unchanged there. Because $\tau$ depends only on the query's position, it is applied before the kernel and leaves both Pack and Pick intact. The two add up: on Qwen3-8B at 128K, LogN lifts the Jet-Long map from 70.00 to 75.32 on RULER, and Pick on top of both reaches 78.88.
 
-### What Pick skips, and which scores it should look at
-
-Pick decides from the scores under the Pack map, which the kernel computes anyway. The alternative is to decide from the original positions, with the model's own RoPE, and attend under the map only to the tiles that survive. That costs a second $QK^\top$ for every tile. We tried both on Qwen3-8B with the Jet-Long map, setting the threshold for 50% sparsity under each rule, and recorded every keep-or-skip decision on 30 books from PG-19.
-
-<div class="widget" data-widget="probe"></div>
-
-Accuracy barely moves: on RULER, deciding on original positions scores 84.68 against 84.71 at 64K, and 71.75 against 72.05 at 128K. But the two rules skip different keys. Deciding on original positions skips more of the nearby far keys and fewer of the most distant ones, and drops 1.7× to 2.5× more of the far attention mass that the mapped attention actually uses (8.3% and 13.5%, against 4.9% and 5.4%). Deciding under the map is free, and closer to the computation it approximates.
-
-The heatmap also shows how uneven the work is. At 50% sparsity on average, about a quarter of heads skip under 10% of their far tiles, while another quarter skip over 90%. At 128K the first four layers are almost dense, skipping 2–7% of their tiles, while layers 7, 10 and 11 skip more than 80%. Some heads skip more the farther the key is; others skip mid-range keys and keep the farthest ones. The attention-sink tile was never skipped, under either rule. One threshold produces all of this, because each decision depends on that row's own scores.
-
 ## 5. Results
 
-We evaluate on RULER (synthetic retrieval and aggregation), LOFT (retrieval-augmented QA over real corpora) and PG-19 (language modeling on books). Unless noted, speedups are over dense attention under the same position map, per query, on H100 GPUs.
+We evaluate on RULER (synthetic retrieval and aggregation), LOFT (retrieval-augmented QA over real corpora) and PG-19 (language modeling on books).
 
 ### Pick on top of any Pack
 
@@ -113,7 +109,7 @@ If the gains come from sparsity, they should not depend on one map or one model.
 
 <div class="widget" data-widget="anypack"></div>
 
-On Qwen3-8B, Pick keeps or improves accuracy under all three maps: by up to 2.05 RULER points with Jet-Long's map, by 3.56 when both arms use LogN scaling, and within 0.13 points with DCA. The gain holds for Jet-Long local windows of 1K, 2K and 4K tokens. Across Qwen3 sizes from 1.7B to 14B, it is more accurate in seven of the eight size–length combinations, with or without LogN.
+On Qwen3-8B, Pick keeps or improves accuracy under all three maps: by up to 2.05 RULER points with Jet-Long's map, by up to 1.46 with the three-region map, and within 0.13 points with DCA. The gain holds for Jet-Long local windows of 1K, 2K and 4K tokens. Adding LogN scaling to Jet-Long's map and Pick raises the total gain at 128K to 8.88 points. Across Qwen3 sizes from 1.7B to 14B, Pick is more accurate in seven of the eight size–length combinations, and in all eight with LogN.
 
 ### Sparsity lowers latency and raises accuracy
 
@@ -121,9 +117,7 @@ How much should Pick skip? We swept the sparsity from 0 to 80% on Qwen3-1.7B and
 
 <div class="widget" data-widget="dial"></div>
 
-Prefill time falls steadily with sparsity: at 80% it is 1.21–1.22× faster at 64K and 1.34–1.36× faster at 128K. Accuracy does not fall with it. On Qwen3-8B at 128K, every level from 40% to 80% is significantly more accurate than skipping nothing, by up to 4.60 points at 70%. At 64K the best range is 50–60% (+2.13 and +2.43 points), and at 80% accuracy starts to drop. The 1.7B model peaks at 50% at both lengths. Longer contexts and the larger model benefit from more sparsity.
-
-The same holds after post-training. On the post-trained Qwen3-8B with LogN scaling on both arms, 20–60% sparsity beats dense attention at 128K (82.26–83.12 against 81.85 on all 13 RULER tasks) and stays within 0.25 points of it at 64K, while 60% sparsity runs 1.16× faster at 64K and 1.25× faster at 128K.
+Prefill time falls steadily with sparsity: at 80% it is 1.21–1.22× faster at 64K and 1.34–1.36× faster at 128K. Accuracy does not fall with it. On Qwen3-8B at 128K, every level from 40% to 80% is significantly more accurate than skipping nothing, by up to 4.60 points at 70%. At 64K the best range is 50–60% (+2.13 and +2.43 points). The 1.7B model peaks at 50% at both lengths. Longer contexts and the larger model benefit from more sparsity.
 
 Pick also runs during decoding, where it skips 66% of the tiles. For one request on Qwen3-8B that generates 8K tokens (H200; two GPUs at 1M):
 
@@ -140,7 +134,7 @@ Released long-context models come with their own extension recipe, YaRN or DCA, 
 
 <div class="widget" data-widget="released"></div>
 
-PickPack is more accurate on every model, by 1.0 to 11.0 points, and up to 1.2× faster. That includes models trained with 256K windows and Qwen3.5, which mixes linear-attention and softmax-attention layers. Past one million tokens, YaRN loses accuracy faster: from 1M to 2M on Qwen3.5-9B, PickPack's lead on needle retrieval grows from 2.1 to 16.7 points, and on QAMPARI it grows from 3.8 points at 1M to 11.6 at 4M. At 4M, Jet-Long's map alone scores 24.7: the map adds 2.3 points over YaRN, and Pick adds the other 9.3.
+PickPack is more accurate on every model, by 1.0 to 11.0 points, and up to 1.2× faster. That includes models trained with 256K windows and Qwen3.5, which mixes linear-attention and softmax-attention layers. On Qwen3.5-9B, PickPack's lead over YaRN grows with context length, reaching 11.6 points on QAMPARI at 4M. There, Jet-Long's map alone scores 24.7: the map adds 2.3 points over YaRN, and Pick adds the other 9.3.
 
 ### Against other selection-and-remapping methods
 
