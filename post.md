@@ -31,7 +31,7 @@ Training-free context extension has mostly been a question of *positions*. Posit
 
 Stretching a model beyond its trained window $W$ runs into two problems.
 
-**Distances the model has never seen.** With rotary position embeddings (RoPE), attention sees the *distance* $i - j$ between a query at position $i$ and a key at position $j$, and in training that distance never went past $W$. At 4× the window, more than half of all query–key pairs are farther apart than anything seen in training; at 32×, almost all of them are.
+**Distances the model has never seen.** With rotary position embeddings (RoPE), attention sees the *distance* $i - j$ between a query at position $i$ and a key at position $j$, and in training that distance never went past $W$. At 4× the window, more than half of all query–key pairs are farther apart than anything seen in training.
 
 **Too many keys, and too much compute.** Even with every distance back in range, a query at position one million still spreads its softmax over a million keys, while in training it never saw more than $W$. Attention gets flatter and the mass on the relevant evidence gets diluted ([Han et al., 2024](https://arxiv.org/abs/2308.16137); [Nakanishi, 2025](https://arxiv.org/abs/2501.19399)). On top of this, every extra token costs quadratically: dense prefill on Qwen3-8B takes 15 s at 128K tokens and 760 s at 1M, 50 times longer for 8 times the tokens. The figure shows how all three grow with the context.
 
@@ -71,7 +71,7 @@ $$\text{keep the tile} \iff \max_{r}\ \big(\tilde m_r - u_r\big) \ \ge\ \log \la
 
 where $\tilde m_r$ is row $r$'s largest score in the tile. Otherwise the kernel skips the exponentials and the product with the values for that tile. Every key in a skipped tile scores at least $\log(1/\lambda)$ below the best score already seen, so its softmax weight would have been below $\lambda$. BLASST uses this test inside the trained window; we apply it beyond the window, to the scores *under the Pack map*.
 
-How does such a rule behave on a long row of keys? The toy example below runs Pick on one query row, tile by tile, after the local window has been computed in full.
+Below is a demonstration of how Pick operates for one query row, running tile by tile, after the local window has been computed in full.
 
 <div class="widget" data-widget="pick"></div>
 
@@ -79,7 +79,7 @@ The first far tile, the attention sink, has a high score; it is always kept and 
 
 **Sparsity is a knob.** As in BLASST, we set $\lambda = a/L$ and calibrate $a$ for each task and length to hit a target fraction of skipped tiles. Hitting a sparsity needs no labels, only the prompts. Section 5 sweeps it from 10% to 80%.
 
-**Where the speedup comes from.** The skip test reads each tile's scores, so $QK^\top$ is computed for every tile, and each skipped tile saves the exponentials and the product with $V$. Since the local window and the rest of the layer run as before, the gain grows with sparsity and context length: skipping half of the far tiles gives about 1.1–1.2×, and the speedup keeps rising as more tiles are skipped and contexts get longer.
+**Where the speedup comes from.** The skip test reads each tile's scores, so $QK^\top$ is computed for every tile, and each skipped tile saves the exponentials and the product with $V$. At 50% sparsity the speedup is about 1.1–1.2×, and it grows with both sparsity and context length.
 
 ### A more efficient Pick means lower latency
 
