@@ -31,7 +31,7 @@ Before going into the workings of PickPack, let us understand the problem better
 
 A model's **context window** $W$ is the length of the longest input sequence that it was trained on. Most open models are trained on 32K to 256K tokens, yet agents, coding assistants and retrieval pipelines now need to handle millions. **Context extension** means making a model work on inputs longer than the window $W$ it was trained on. One way is to keep training it on longer sequences, which needs longer training data and an equally larger compute capacity. **Training-free** context extension leaves the weights alone and changes only how attention is computed at inference, so it applies to any pretrained checkpoint without modification.
 
-Training-free context extension has mostly been a question of *positions*. Position Interpolation, Self-Extend, DCA, Jet-Long and others remap the positions attention sees so that they stay inside the trained window, and then attend to every key (section 2). PickPack keeps these maps and adds *sparsity*: it also changes how many keys each query attends to (section 3).
+Training-free context extension has mostly been a question of *positions*. Position Interpolation, Self-Extend, DCA, Jet-Long and others remap the positions attention sees so that they stay inside the trained window, and then attend to every key. PickPack keeps these maps and adds *sparsity*: it also changes how many keys each query attends to.
 
 ### Two problems past the training window
 
@@ -83,7 +83,7 @@ Below is a demonstration of how Pick operates for one query row, running tile by
 
 The first far tile, the attention sink, has a high score; it is always kept and sets a high bar early. Tiles holding real evidence stand well above the bar. Most of the rest fall below it and are skipped, which drops only a little attention mass.
 
-**Sparsity is a knob.** As in BLASST, we set $\lambda = a/L$ and calibrate $a$ for each task and length to hit a target fraction of skipped tiles. Hitting a sparsity needs no labels, only the prompts. Section 5 sweeps it from 10% to 80%.
+**Sparsity is a knob.** As in BLASST, we set $\lambda = a/L$ and calibrate $a$ for each task and length to hit a target fraction of skipped tiles. Hitting a sparsity needs no labels, only the prompts.
 
 **Where the speedup comes from.** The skip test reads each tile's scores, so $QK^\top$ is computed for every tile, and each skipped tile saves the exponentials and the product with $V$. At 50% sparsity the speedup is about 1.1–1.2×, and it grows with both sparsity and context length.
 
@@ -95,9 +95,9 @@ BLASST needs a tile's scores before it can skip it, so it still computes $QK^\to
 
 ## Why skipping makes the model more accurate!!
 
-Our hypothesis is that sparsity partly undoes the crowding of section 1.b. Pack keeps every distance in range, but squeezes many more keys into that range than the model ever saw, which flattens attention. Skipping the keys that carry negligible attention mass brings each query's attention distribution closer to what the model saw in training.
+Our hypothesis is that sparsity partly undoes the crowding of keys past the training window. Pack keeps every distance in range, but squeezes many more keys into that range than the model ever saw, which flattens attention. Skipping the keys that carry negligible attention mass brings each query's attention distribution closer to what the model saw in training.
 
-To test this we need a ground truth, and beyond the window there is none. So we **simulate an extension inside the window**: we pretend Qwen3-8B, trained on $W =$ 32K, was trained on only $W/G$ tokens, where $G$ is the extension factor (the group size from section 2). A 32K-token input is then $G$ times longer than this pretend window, yet still inside the real one, so dense attention at its true positions gives the model's own output as a reference. We run Jet-Long's Pack map, built for the pretend window, on the same input, with and without Pick, and measure the relative $\ell_2$ error of each attention output against that reference. Pick lowers the relative error from 0.156 to 0.122 when simulating a 2× extension, and from 0.241 to 0.216 at 4×. Sparsity moves the extended attention toward what the model computes inside its trained window.
+To test this we need a ground truth, and beyond the window there is none. So we **simulate an extension inside the window**: we pretend Qwen3-8B, trained on $W =$ 32K, was trained on only $W/G$ tokens, where $G$ is the extension factor (the group size in Jet-Long's map). A 32K-token input is then $G$ times longer than this pretend window, yet still inside the real one, so dense attention at its true positions gives the model's own output as a reference. We run Jet-Long's Pack map, built for the pretend window, on the same input, with and without Pick, and measure the relative $\ell_2$ error of each attention output against that reference. Pick lowers the relative error from 0.156 to 0.122 when simulating a 2× extension, and from 0.241 to 0.216 at 4×. Sparsity moves the extended attention toward what the model computes inside its trained window.
 
 **LogN scaling complements Pick on the same problem.** It sharpens the attention of queries beyond the window by scaling each query in proportion to the log of its position ([Bai et al., 2023](https://arxiv.org/abs/2309.16609); [Nakanishi, 2025](https://arxiv.org/abs/2501.19399)):
 
