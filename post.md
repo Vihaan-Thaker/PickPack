@@ -16,7 +16,7 @@ Our contributions:
 
 1. **Two independent, composable operators.** Pack decides *where* each key sits, and Pick decides *which* key blocks to compute. The two are decoupled, so any Pick rule composes with any Pack recipe within a single FlashAttention pass.
 2. **Sparsity improves accuracy as well as speed.** With the position map fixed, adding Pick makes Qwen3-8B 2.05 points more accurate on RULER at 128K and 1.21× faster.
-3. **A drop-in replacement for released recipes.** Without any training, PickPack beats the YaRN and DCA recipes that Qwen ships with its models, by 1.0 to 11.0 points on LOFT at 1M.
+3. **A drop-in replacement for released recipes.** Without any training, PickPack beats the YaRN and DCA recipes that Qwen ships with its models, by 6.4 to 9.0 points on LOFT at 1M.
 4. **Extension to four million tokens.** At 16× the trained window of Qwen3.5-9B, PickPack reaches 34.0 QAMPARI coverage, against 22.4 for YaRN.
 
 ## 1. Introduction
