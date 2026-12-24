@@ -10,24 +10,30 @@
       wt-sparsity-probe (what Pick skips; assets/data/probe_qwen3_8b.json).
 -->
 
-**PickPack** is a training-free method that lets a model operate far past the context window it was trained on, while reducing the quadratic cost of attention involved in the computation. It works inside a single FlashAttention pass: **Pack** maps every query–key pair back into the trained window, using any training-free position map such as Position Interpolation, DCA or Jet-Long, and **Pick** skips the blocks of keys with negligible attention mass. Surprisingly, skipping keys past the training window improves both accuracy and speed. PickPack matches or beats dense attention under the same map while running faster, and it beats the context-extension recipes that Qwen ships with its released models at every length from 128K to four million tokens.
+In this blog we introduce **PickPack** which the state-of-the-art training-free context extension method method that lets a model operate far past the context window it was trained on, while reducing the cost of attention involved in the computation.
 
-Our contributions:
+Pick Pack modifies the way we compute attention and functionally is composed of two operations compatible with a single FlashAttention pass:
+
+1. **Pack:** maps every query–key pair back into the trained window, using any training-free position map such as Position Interpolation, DCA or Jet-Long. This helps to bring the context into in-distribution relative positions.
+
+2. **Pick** skips the blocks of keys with negligible attention mass.  This helps reducing the congestion of tokens while also reducing the computational cost. Thus, PICK helps with both accuracy and speed!
+
+Before going into the workings of PickPack, let us understand the problem better.
+
+<!-- Our contributions:
 
 1. **Two independent, composable operators.** Pack decides *where* each key sits, and Pick decides *which* key blocks to compute. The two are decoupled, so any Pick rule composes with any Pack recipe within a single FlashAttention pass.
 2. **Sparsity improves accuracy as well as speed.** With the position map fixed, adding Pick makes Qwen3-8B 2.05 points more accurate on RULER at 128K and 1.21× faster.
 3. **A drop-in replacement for released recipes.** Without any training, PickPack beats the YaRN and DCA recipes that Qwen ships with its models, by 6.4 to 9.0 points on LOFT at 1M.
 4. **Extension to four million tokens.** At 16× the trained window of Qwen3.5-9B, PickPack reaches 34.0 QAMPARI coverage, against 22.4 for YaRN.
+ -->
+## What is context extension?
 
-## 1. Introduction
-
-### 1.a What is context extension
-
-A model's **context window** $W$ is the length of the longest input sequence that it was trained on. Most open models are trained on 32K to 256K tokens, yet agents, coding assistants and retrieval pipelines now hand them millions. **Context extension** means making a model work on inputs longer than the window $W$ it was trained on. One way is to keep training it on longer sequences, which needs longer training data and an equally larger compute capacity. **Training-free** context extension leaves the weights alone and changes only how attention is computed at inference, so it applies to any pretrained checkpoint without modification.
+A model's **context window** $W$ is the length of the longest input sequence that it was trained on. Most open models are trained on 32K to 256K tokens, yet agents, coding assistants and retrieval pipelines now need to handle millions. **Context extension** means making a model work on inputs longer than the window $W$ it was trained on. One way is to keep training it on longer sequences, which needs longer training data and an equally larger compute capacity. **Training-free** context extension leaves the weights alone and changes only how attention is computed at inference, so it applies to any pretrained checkpoint without modification.
 
 Training-free context extension has mostly been a question of *positions*. Position Interpolation, Self-Extend, DCA, Jet-Long and others remap the positions attention sees so that they stay inside the trained window, and then attend to every key (section 2). PickPack keeps these maps and adds *sparsity*: it also changes how many keys each query attends to (section 3).
 
-### 1.b Two problems past the training window
+### Two problems past the training window
 
 Stretching a model beyond its trained window $W$ runs into two problems.
 
@@ -37,9 +43,9 @@ Stretching a model beyond its trained window $W$ runs into two problems.
 
 <div class="widget" data-widget="grow"></div>
 
-The first problem is about *where* keys sit, and **Pack** addresses it by mapping every distance back into the trained range. The second is about *how many* keys each query attends to, which no position map changes; **Pick** addresses it by skipping the blocks of keys that contribute little to the output.
+The first problem is about *where* keys sit, and **Pack** addresses it by mapping every distance back into the trained range. The second is about *how many* keys each query attends to, which no position map changes; **Pick** addresses it by skipping the blocks of keys that contribute little to the output. Let us now look at it in detail.
 
-## 2. Pack: any map that keeps distances in range
+## Pack: a map that keeps distances in range
 
 A **Pack recipe** gives every query–key pair new positions $\phi_q(i,j)$ and $\phi_k(i,j)$. It is valid if every mapped distance stays inside the trained range:
 
@@ -57,7 +63,7 @@ The figure below compares four of these maps on a model trained with a 32K windo
 
 The zoom shows the trade-offs. PI keeps neighbouring tokens apart, but at fractional positions between the ones the model saw in training. Jet-Long uses only positions the model has seen, but gives $G$ neighbouring tokens the same one. DCA keeps neighbours one position apart, but repeats the same positions in every chunk. Each map brings every distance back into range, but each query still attends to every preceding key.
 
-## 3. Pick: skip tiles inside the FlashAttention loop
+## Pick: skip tiles inside the FlashAttention loop
 
 FlashAttention splits the queries and keys into blocks and, for each block of queries, it loops over the key blocks one tile at a time. To compute the softmax in one pass it keeps a **running maximum** $u$ of the scores seen so far for each query row.
 
@@ -87,7 +93,7 @@ BLASST's rule is one choice of Pick. Any sparse attention rule that decides insi
 
 BLASST needs a tile's scores before it can skip it, so it still computes $QK^\top$ for every tile. A more efficient Pick, one that rejects a tile from a cheaper signal before computing its scores, would save that cost too and lower latency further, with no change to Pack.
 
-## 4. Why skipping makes the model more accurate
+## Why skipping makes the model more accurate!!
 
 Our hypothesis is that sparsity partly undoes the crowding of section 1.b. Pack keeps every distance in range, but squeezes many more keys into that range than the model ever saw, which flattens attention. Skipping the keys that carry negligible attention mass brings each query's attention distribution closer to what the model saw in training.
 
@@ -99,7 +105,10 @@ $$q_i \leftarrow \tau(i)\, q_i, \qquad \tau(i) = \max\!\left(1,\ \frac{\log(i+1)
 
 Inside the window $\tau = 1$, so the model is unchanged there. Because $\tau$ depends only on the query's position, it is applied before the kernel and leaves both Pack and Pick intact. The two add up: on Qwen3-8B at 128K, LogN lifts the Jet-Long map from 70.00 to 75.32 on RULER, and Pick on top of both reaches 78.88.
 
-## 5. Results
+## Strong Empirical Perfomance of PickPack
+
+### write a shorter empirical section with data appearing as tables. And focus on 1. Millions of token results compared 2. Speedups at millions -- note that it is PICK=BLASST and PACK=JL result. For rest of the results piont to paper. 
+<!-- 
 
 We evaluate on RULER (synthetic retrieval and aggregation) and LOFT (retrieval-augmented QA over real corpora).
 
@@ -146,12 +155,15 @@ Several methods already combine token selection with remapped positions: they pi
 | ReAttention | 40.17 | 36.17 |
 | <span style="font-variant:small-caps">Pack</span><sub>JL</sub> | 56.13 | 40.87 |
 | <span style="font-variant:small-caps">Pick</span><sub>BL</sub> ∘ <span style="font-variant:small-caps">Pack</span><sub>JL</sub> | **64.27** | **46.07** |
+ -->
+ 
+## How to run PickPack
 
-## Limitations and what's next
+### Write a quick set of commands that people can use to run pick pack in practice using github repo.
 
-We calibrate $\lambda$ per task and length. The calibration needs no labels, but the right value varies across tasks (at one million tokens on Qwen2.5-7B, the factor $a$ ranges from 60 to 381), so one threshold per model would not give the same sparsity everywhere. In hybrid models such as Qwen3.5, PickPack sparsifies only the softmax-attention layers. And today the Pack map fixes positions in advance; assigning positions to the blocks that Pick keeps is the natural next step.
 
-The broader point is that sparse attention is not only a way to save compute. Beyond the trained window it also helps the model generalize, because fewer competing keys keep attention closer to what the model learned.
+The broader point that PickPack makes is that sparsity is not only a efficiency hammer but also a quality hammer for long context. While PickPack improves out of context 
+
 
 **Paper:** [arXiv:2612.01902](https://arxiv.org/abs/2612.01902) · **Code:** [github.com/skylight-org/PickPack](https://github.com/skylight-org/PickPack)
 
