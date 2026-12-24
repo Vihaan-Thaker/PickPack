@@ -10,7 +10,7 @@
       wt-sparsity-probe (what Pick skips; assets/data/probe_qwen3_8b.json).
 -->
 
-In this blog we introduce **PickPack** which the state-of-the-art training-free context extension method method that lets a model operate far past the context window it was trained on, while reducing the cost of attention involved in the computation.
+In this blog we introduce **PickPack**, a state-of-the-art training-free context extension method that lets a model operate far past the context window it was trained on, while reducing the cost of attention involved in the computation.
 
 Pick Pack modifies the way we compute attention and functionally is composed of two operations compatible with a single FlashAttention pass:
 
@@ -105,7 +105,7 @@ $$q_i \leftarrow \tau(i)\, q_i, \qquad \tau(i) = \max\!\left(1,\ \frac{\log(i+1)
 
 Inside the window $\tau = 1$, so the model is unchanged there. Because $\tau$ depends only on the query's position, it is applied before the kernel and leaves both Pack and Pick intact. The two add up: on Qwen3-8B at 128K, LogN lifts the Jet-Long map from 70.00 to 75.32 on RULER, and Pick on top of both reaches 78.88.
 
-## Strong Empirical Perfomance of PickPack
+## Strong Empirical Performance of PickPack
 
 ### write a shorter empirical section with data appearing as tables. And focus on 1. Millions of token results compared 2. Speedups at millions -- note that it is PICK=BLASST and PACK=JL result. For rest of the results piont to paper. 
 <!-- 
@@ -162,7 +162,7 @@ Several methods already combine token selection with remapped positions: they pi
 ### Write a quick set of commands that people can use to run pick pack in practice using github repo.
 
 
-The broader point that PickPack makes is that sparsity is not only a efficiency hammer but also a quality hammer for long context. While PickPack improves out of context 
+The broader point that PickPack makes is that sparsity is not only an efficiency hammer but also a quality hammer for long context. While PickPack improves out of context 
 
 
 **Paper:** [arXiv:2612.01902](https://arxiv.org/abs/2612.01902) · **Code:** [github.com/skylight-org/PickPack](https://github.com/skylight-org/PickPack)
